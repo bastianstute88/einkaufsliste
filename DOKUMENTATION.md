@@ -203,6 +203,11 @@ git push origin main
   2. **Zeitstempel-Commit (nur ~1×/Monat):** `.keepalive` wird nur neu geschrieben und committet, wenn er älter als `COMMIT_ALLE_TAGE` (=20) ist. Zweck ist allein die **60-Tage-Regel** (GitHub schaltet Cron-Workflows in Repos ohne Aktivität ab) – dafür reicht ein Commit im Monat, und es spart tägliche Bot-Commits samt Pages-Rebuilds.
   - Merke: Ping-Frequenz und Commit-Frequenz sind getrennt einstellbar (Cron ↔ `COMMIT_ALLE_TAGE`). Beim `git pull` gelegentlich einen Bot-Commit mitziehen.
 - **Fehlerlogik:** `2xx` und `401/403` (RLS blockt anonym – Anfrage zählt trotzdem) gelten als **ok**. *Nachgemessen am 21.08.2026:* der anonyme Ping auf `items` liefert tatsächlich **HTTP 200 mit leerem Array `[]`** – RLS filtert die Zeilen weg, statt die Anfrage abzulehnen. Der 401/403-Fall ist also nur die Absicherung, der Normalfall ist 200. Wichtig zu wissen: ein „erfolgreicher" Ping beweist **nicht**, dass Daten lesbar sind – er beweist nur, dass das Projekt wach ist (genau das ist ja der Zweck). nur echte Ausfälle (5xx / keine Antwort) machen den Job rot. Eine Fehlschlag-Mail von GitHub ist also das echte Warnsignal.
+- **Nachtrag 04.12.2026 – Warnmail trotz täglicher Pings:** Supabase hat für `einkaufsliste` die Warnung „scheduled to be paused" geschickt, obwohl der Workflow seit Wochen täglich grün lief (letzter Lauf 03.12.). Vermutete Ursache (nicht von Supabase bestätigt, die Kriterien sind nicht öffentlich): der anonyme `items`-Ping liefert nur `[]` und reicht offenbar nicht als Aktivität. **Seitdem pingt der Workflow zusätzlich:**
+  1. `POST /rest/v1/rpc/is_member` – SECURITY-DEFINER-Funktion, liest ohne Login wirklich die Tabelle `members` (Antwort `false`). **Dieser Aufruf entscheidet jetzt über grün/rot**: nur `2xx` = ok.
+  2. `GET /auth/v1/health` – Auth-Dienst, nur zur Info im Log.
+  - Testlauf 04.12.2026 per `workflow_dispatch`: items 200 `[]`, RPC 200 `false`, Auth 200.
+  - **Falls trotzdem pausiert wird:** im Supabase-Dashboard „Restore project" (innerhalb 1 Jahr, Daten bleiben). Nächster Schritt wäre dann ein echter Schreibzugriff (eigene Tabelle `keepalive` mit anon-Insert-Policy, im SQL Editor anlegen).
 - **Der Key im Workflow ist der publishable Key** – steht ohnehin öffentlich in `index.html`, kein Secret nötig.
 - **Stolperstein beim Pushen:** Dateien unter `.github/workflows/` brauchen den `workflow`-Scope. Falls `git push` mit *„refusing to allow an OAuth App to create or update workflow"* abbricht: einmalig `gh auth refresh -h github.com -s workflow` ausführen (Geräte-Code im Browser bestätigen), dann erneut pushen.
 - Ein Pro-Upgrade (25 $/Monat) ist dafür **nicht** nötig.
@@ -261,7 +266,7 @@ git push origin main
 | Edge Function | `supabase/functions/recipe-import/index.ts` (Rezept-Import) |
 | Statistik | Tabelle `stats` + Funktion `bump_stat` (SQL: `supabase/stats.sql`) – „⭐ Oft gekauft"; DELETE-Policy optional per `supabase/stats_delete.sql` |
 | Emojis | Katalog + Stichwortliste `EMO_WORDS` in `index.html`; `emoFor()` rät, `showEmo()` bessert alte 🛒 beim Anzeigen nach |
-| Keepalive | GitHub Action `.github/workflows/supabase-keepalive.yml` – pingt täglich die DB an (Free-Tarif pausiert nach 7 Tagen Inaktivität), Bot-Commit nur ~1×/Monat |
+| Keepalive | GitHub Action `.github/workflows/supabase-keepalive.yml` – pingt täglich die DB an (`items` + RPC `is_member` + Auth-Health; Free-Tarif pausiert nach 7 Tagen Inaktivität), Bot-Commit nur ~1×/Monat |
 | Mac-Start | Dock-Kachel `/Applications/Einkaufsliste.app` (Quellen: `tools/launcher.applescript`, `tools/icon.icns`) – öffnet die Live-App als eigenes Chrome-Fenster |
 | GitHub | `bastianstute88/einkaufsliste` (public) |
 | Live | https://bastianstute88.github.io/einkaufsliste/ |
