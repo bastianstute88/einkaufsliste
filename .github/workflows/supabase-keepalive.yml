@@ -42,9 +42,24 @@ jobs:
           # 200 = ok, 401/403 = RLS blockt (Anfrage zählt trotzdem als Aktivität).
           # Nur echte Ausfälle (5xx / 000) sollen den Job rot machen.
           case "$code" in
-            2*|401|403) exit 0 ;;
+            2*|401|403) ;;
             *) echo "Unerwartete Antwort – Projekt evtl. pausiert!"; exit 1 ;;
           esac
+
+          # Die items-Abfrage oben liefert ohne Login nur [] (RLS filtert alles weg) –
+          # trotzdem kam am 04.12.2026 die Pausier-Warnung von Supabase. Deshalb zusätzlich
+          # Aufrufe, die ohne Login wirklich arbeiten:
+          # 1) is_member(): SECURITY-DEFINER-Funktion, liest echt die Tabelle members (Antwort: false)
+          rpc=$(curl -s -o /tmp/rpc.txt -w "%{http_code}" -X POST \
+            "$SUPABASE_URL/rest/v1/rpc/is_member" \
+            -H "apikey: $SUPABASE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_KEY" \
+            -H "Content-Type: application/json" -d '{}')
+          echo "RPC is_member: HTTP $rpc – $(cat /tmp/rpc.txt)"
+          # 2) Auth-Dienst
+          auth=$(curl -s -o /dev/null -w "%{http_code}" "$SUPABASE_URL/auth/v1/health" -H "apikey: $SUPABASE_KEY")
+          echo "Auth health: HTTP $auth"
+          case "$rpc" in 2*) exit 0 ;; *) echo "RPC fehlgeschlagen!"; exit 1 ;; esac
 
       - name: Zeitstempel committen (nur wenn überfällig)
         run: |
